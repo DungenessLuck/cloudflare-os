@@ -22,6 +22,7 @@ const PROVIDER_LABELS: Record<AiModelProvider, string> = {
   google: 'Google',
   cloudflare: 'Cloudflare Workers AI',
   ollama: 'Ollama',
+  lmstudio: 'LM Studio',
 }
 
 // Placeholder hinting at the shape of each provider's API token.
@@ -31,11 +32,23 @@ const API_TOKEN_PLACEHOLDERS: Record<AiModelProvider, string> = {
   google: 'AIza...',
   cloudflare: 'Cloudflare API token',
   ollama: '(optional)',
+  lmstudio: '(optional)',
 }
 
 // Example used in the custom-model placeholders for providers that have no suggested models
-// (currently Ollama, which serves whatever the user has pulled locally).
+// (currently local providers, which serve whichever models the user has loaded).
 const FALLBACK_EXAMPLE_MODEL = { modelId: 'gemma4:31b', name: 'Gemma 4 31B' }
+
+type LocalProvider = Extract<AiModelProvider, 'ollama' | 'lmstudio'>
+
+const LOCAL_PROVIDER_DEFAULT_URLS: Record<LocalProvider, string> = {
+  ollama: 'http://localhost:11434',
+  lmstudio: 'http://localhost:1234',
+}
+
+function isLocalProvider(provider: AiModelProvider): provider is LocalProvider {
+  return provider === 'ollama' || provider === 'lmstudio'
+}
 
 // Pick an example model to show in the custom-model placeholders for the given provider.
 function exampleModel(provider: AiModelProvider): { modelId: string, name: string } {
@@ -144,7 +157,7 @@ export default function AddModelModal({ visible, onCancel, onSuccess, authentica
     }
     setApiToken('')
     setAccountId('')
-    setApiUrl(sel.provider === 'ollama' ? 'http://localhost:11434' : '')
+    setApiUrl(isLocalProvider(sel.provider) ? LOCAL_PROVIDER_DEFAULT_URLS[sel.provider] : '')
   }
 
   const validate = (): boolean => {
@@ -159,11 +172,13 @@ export default function AddModelModal({ visible, onCancel, onSuccess, authentica
       if (!displayName.trim()) newErrors.displayName = 'Please enter a display name'
     }
 
-    const isOllama = selection?.provider === 'ollama'
+    const localProvider = selection && isLocalProvider(selection.provider)
+      ? selection.provider
+      : null
     const isCloudflare = selection?.provider === 'cloudflare'
     const showCredentials = !gatewayMode
 
-    if (showCredentials && selection && !isOllama && !apiToken.trim()) {
+    if (showCredentials && selection && !localProvider && !apiToken.trim()) {
       newErrors.apiToken = 'Please enter your API token'
     }
 
@@ -171,8 +186,8 @@ export default function AddModelModal({ visible, onCancel, onSuccess, authentica
       newErrors.accountId = 'Please enter your Cloudflare account ID'
     }
 
-    if (showCredentials && isOllama && !apiUrl.trim()) {
-      newErrors.apiUrl = 'Please enter the Ollama API URL'
+    if (showCredentials && localProvider && !apiUrl.trim()) {
+      newErrors.apiUrl = `Please enter the ${PROVIDER_LABELS[localProvider]} API URL`
     }
 
     setErrors(newErrors)
@@ -216,7 +231,9 @@ export default function AddModelModal({ visible, onCancel, onSuccess, authentica
   const options = buildOptions(gatewayMode, enabledProviders)
   const showCustomFields = selection?.type === 'custom'
   const example = selection ? exampleModel(selection.provider) : null
-  const isOllama = selection?.provider === 'ollama'
+  const localProvider = selection && isLocalProvider(selection.provider)
+    ? selection.provider
+    : null
   const isCloudflare = selection?.provider === 'cloudflare'
   const showCredentials = !gatewayMode
 
@@ -313,8 +330,8 @@ export default function AddModelModal({ visible, onCancel, onSuccess, authentica
               label="API Token"
               placeholder={API_TOKEN_PLACEHOLDERS[selection.provider]}
               description={
-                isOllama
-                  ? 'Optional for local Ollama access'
+                localProvider
+                  ? `Optional for local ${PROVIDER_LABELS[localProvider]} access`
                   : isCloudflare
                   ? 'An API token with Workers AI Read + Edit permissions (in the dashboard: Workers AI > Use REST API > Create a Workers AI API Token)'
                   : `Your ${PROVIDER_LABELS[selection.provider]} API token for billing`
@@ -326,12 +343,12 @@ export default function AddModelModal({ visible, onCancel, onSuccess, authentica
             />
           )}
 
-          {/* Ollama API URL (always visible for Ollama) */}
-          {showCredentials && isOllama && (
+          {/* Local provider API URL (always visible for a local provider) */}
+          {showCredentials && localProvider && (
             <Input
               label="API URL"
-              placeholder="http://localhost:11434"
-              description="URL of your Ollama server"
+              placeholder={LOCAL_PROVIDER_DEFAULT_URLS[localProvider]}
+              description={`URL of your ${PROVIDER_LABELS[localProvider]} server`}
               value={apiUrl}
               onChange={(e) => { setApiUrl(e.target.value); setErrors(prev => ({ ...prev, apiUrl: '' })) }}
               error={errors.apiUrl}
@@ -339,8 +356,8 @@ export default function AddModelModal({ visible, onCancel, onSuccess, authentica
             />
           )}
 
-          {/* Advanced Settings for non-Ollama, non-Cloudflare providers */}
-          {showCredentials && selection && !isOllama && !isCloudflare && (
+          {/* Advanced Settings for non-local, non-Cloudflare providers */}
+          {showCredentials && selection && !localProvider && !isCloudflare && (
             <Collapsible.Root
               open={advancedOpen}
               onOpenChange={setAdvancedOpen}

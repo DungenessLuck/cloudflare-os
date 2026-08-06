@@ -116,6 +116,8 @@ describe("compaction trigger", () => {
     // Other providers fall back to the assumed window with nothing withheld.
     expect(getModelTokenLimits({provider: "ollama", model: "local", apiToken: ""}))
         .toEqual({inputBudget: 128_000, maxOutputTokens: undefined});
+    expect(getModelTokenLimits({provider: "lmstudio", model: "local", apiToken: ""}))
+        .toEqual({inputBudget: 128_000, maxOutputTokens: undefined});
   });
 
   it("recognizes /compact as the newest message, and only there", () => {

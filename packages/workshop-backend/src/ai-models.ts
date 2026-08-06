@@ -124,6 +124,7 @@ function catalogModel(provider: AiModelConfig["provider"], modelId: string): Mod
     case "google": return (GOOGLE_MODELS as Record<string, Model<Api>>)[modelId];
     case "cloudflare": return (CLOUDFLARE_WORKERS_AI_MODELS as Record<string, Model<Api>>)[modelId];
     case "ollama": return undefined;
+    case "lmstudio": return undefined;
     default: return undefined;
   }
 }
@@ -162,7 +163,7 @@ function workersAiCompat(catalog: Model<Api> | undefined): OpenAICompletionsComp
 // provider's native API, and the translation drops provider features pi relies on (extended
 // thinking, Anthropic cache_control prompt caching, the OpenAI Responses API). Billing --
 // including unified billing on a user's own gateway -- is orthogonal to which API a request
-// speaks. Returns undefined for providers AI Gateway cannot serve (ollama).
+// speaks. Returns undefined for local providers AI Gateway must never serve.
 function gatewayNativeModel(config: AiModelConfig, gatewayUrl: string): Model<Api> | undefined {
   const catalog = catalogModel(config.provider, config.model);
   const window = modelTokenWindow(config, catalog);
@@ -476,6 +477,38 @@ function getModelViaGateway(
 }
 
 // Direct provider access using the credentials in the model config itself (no AI Gateway).
+function getLocalOpenAiCompatibleModel(
+    config: AiModelConfig,
+    sessionAffinity?: string): ModelHandle {
+  const window = modelTokenWindow(config, undefined);
+  const defaultUrl = config.provider === "lmstudio"
+    ? "http://localhost:1234"
+    : "http://localhost:11434";
+  let baseUrl = stripTrailingSlashes(config.apiUrl ?? defaultUrl).replace(/\/v1$/, "");
+  if (config.provider === "ollama") baseUrl = baseUrl.replace(/\/api$/, "");
+
+  // Both local providers expose OpenAI-compatible chat completions under /v1. With no configured
+  // key, remove the SDK's derived Authorization header entirely: local servers may reject even a
+  // placeholder bearer token.
+  return makeHandle({
+    model: {
+      id: config.model,
+      name: config.model,
+      api: "openai-completions",
+      provider: config.provider,
+      baseUrl: `${baseUrl}/v1`,
+      reasoning: true,
+      input: ["text", "image"],
+      cost: ZERO_COST,
+      ...window,
+    },
+    ...(config.apiToken === ""
+        ? { apiKey: "unused", headers: { Authorization: null } }
+        : { apiKey: config.apiToken }),
+    sessionAffinity,
+  });
+}
+
 function getModelDirect(config: AiModelConfig, sessionAffinity?: string): ModelHandle {
   const catalog = catalogModel(config.provider, config.model);
   const window = modelTokenWindow(config, catalog);
@@ -542,33 +575,9 @@ function getModelDirect(config: AiModelConfig, sessionAffinity?: string): ModelH
         apiKey: config.apiToken,
         sessionAffinity,
       });
+    case "lmstudio":
     case "ollama":
-      // `apiUrl` is the Ollama server base; its OpenAI-compat endpoint lives under /v1. Accept
-      // (and strip) a trailing `/api` or `/v1` path: configs saved before the pi migration store
-      // the native-API base `http://host:11434/api` (the old ollama provider's convention), and
-      // users may paste the /v1 endpoint directly. When no API key was configured we assume
-      // local auth and send no Authorization header at all (as before the pi migration; a strict
-      // local proxy may reject an unexpected bearer token): the OpenAI SDK requires *some* key,
-      // so give it a placeholder while a null default header deletes the Authorization header
-      // the SDK derives from it.
-      return makeHandle({
-        model: {
-          id: config.model,
-          name: config.model,
-          api: "openai-completions",
-          provider: "ollama",
-          baseUrl: `${stripTrailingSlashes(config.apiUrl ?? "http://localhost:11434")
-              .replace(/\/(api|v1)$/, "")}/v1`,
-          reasoning: true,
-          input: ["text", "image"],
-          cost: ZERO_COST,
-          ...window,
-        },
-        ...(config.apiToken === ""
-            ? { apiKey: "unused", headers: { Authorization: null } }
-            : { apiKey: config.apiToken }),
-        sessionAffinity,
-      });
+      return getLocalOpenAiCompatibleModel(config, sessionAffinity);
     case "openai":
       return makeHandle({
         model: {

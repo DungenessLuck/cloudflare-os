@@ -364,6 +364,31 @@ describe("getModel direct routing (no gateway)", () => {
       expect(handle.model.baseUrl).toBe("http://my-ollama:11434/v1");
     }
   });
+
+  it("uses LM Studio's local OpenAI-compatible endpoint by default", () => {
+    const handle = getModel(env({ CF_AI_GATEWAY: undefined }), {
+      provider: "lmstudio",
+      model: "local-model",
+      apiToken: "",
+    }, INITIATOR);
+
+    expect(handle.model.api).toBe("openai-completions");
+    expect(handle.model.provider).toBe("lmstudio");
+    expect(handle.model.baseUrl).toBe("http://localhost:1234/v1");
+  });
+
+  it("sends no Authorization header to LM Studio when no token is configured", async () => {
+    const handle = getModel(env({ CF_AI_GATEWAY: undefined }), {
+      provider: "lmstudio",
+      model: "local-model",
+      apiToken: "",
+      apiUrl: "http://my-lmstudio:1234/v1/",
+    }, INITIATOR);
+
+    const request = await captureRequest(handle);
+    expect(request.url).toBe("http://my-lmstudio:1234/v1/chat/completions");
+    expect(request.headers.get("authorization")).toBeNull();
+  }, 15000);
 });
 
 describe("PDF attachment bridging", () => {

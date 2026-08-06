@@ -24,6 +24,7 @@ import { AgentGadgetInfo, AgentHooks, AiChatAgentContext, ChatBindingEntry, Seed
 import { deploymentOutputForBlueprint, FormatOffer, listFormatOffers, readAdminConfig } from "./admin-config";
 import { foldProposedChanges, isCompactionTurn, type ChangeBatch } from "./agent-compaction";
 import { ambientGatekeeperMode } from "./provisioning-policy";
+import { assertSpawnerModelIsLocal } from "./privacy-policy";
 import { listFeaturedBlueprintsFromKv, readBlueprintContent, readBlueprintKvRecord, sanitizeBlueprintOutput } from "./blueprint-archive";
 import { WebFetchEnv } from "./web-fetch";
 import { UserDurableObject, UserAiModelRecord, type UserChatContext, type WorkspaceOutputEntry } from "./user";
@@ -6724,6 +6725,12 @@ export class OverseerDurableObject extends DurableObject<Cloudflare.Env> {
     let resolveUserId = creatorUserId ?? this.impl.ownerId;
     let user = this.impl.users.get(this.impl.users.idFromString(resolveUserId));
     let userMeta = await user.getChatContext(config.modelId);
+
+    // Spawned tasks may contain private context. Until the reviewed task-capsule route is wired
+    // to trusted local approval state, keep every model-backed spawn on this machine. This check
+    // happens after resolving the stored model config, so a local-looking model ID or provider
+    // label cannot bypass endpoint validation.
+    assertSpawnerModelIsLocal(userMeta.aiModel?.config);
 
     let chatId = this.impl.nextChatId();
     let timestamp = this.impl.getChatTimestamp();
